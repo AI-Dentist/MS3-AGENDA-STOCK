@@ -85,19 +85,28 @@ class KeycloakAuthLeewayTest extends TestCase
      */
     public function test_rechaza_token_con_iat_adelantado_mas_de_sesenta_segundos(): void
     {
-        $token = $this->createToken([
-            'iat' => time() + 61,
-        ]);
+        $previousTimestamp = JWT::$timestamp;
+        $now = time();
+        JWT::$timestamp = $now;
 
-        $response = $this->withHeaders([
-            'Authorization' => "Bearer {$token}",
-        ])->getJson('/api/agendamiento/stock');
-
-        $response->assertStatus(401)
-            ->assertJson([
-                'success' => false,
-                'code' => 'INVALID_TOKEN',
+        try {
+            $token = $this->createToken([
+                'iat' => $now + 61,
+                'exp' => $now + 3600,
             ]);
+
+            $response = $this->withHeaders([
+                'Authorization' => "Bearer {$token}",
+            ])->getJson('/api/agendamiento/stock');
+
+            $response->assertStatus(401)
+                ->assertJson([
+                    'success' => false,
+                    'code' => 'INVALID_TOKEN',
+                ]);
+        } finally {
+            JWT::$timestamp = $previousTimestamp;
+        }
     }
 
     /**
