@@ -176,6 +176,12 @@ El microservicio utiliza **Amazon DynamoDB** como motor de almacenamiento NoSQL 
   - Contrato JSON: `{"success": true, "data": {"entidad": "...", "columnas": [{"clave": "...", "etiqueta": "...", "tipo": "..."}], "filas": [...], "total": N}, "timestamp": "..."}`.
   - Garantía de solo lectura (S0): Estricta operación de lectura sin escrituras ni mutaciones en el almacén de datos.
 
+### Almacenamiento S3 y URLs prefirmadas
+- Ambas rutas requieren autenticación y rol `ADMIN`, `ODONTOLOGO` o `RECEPCIONISTA` (401 `UNAUTHORIZED` sin token; 403 `FORBIDDEN_ROLE` para otros roles).
+- `POST /api/agendamiento/archivos/presign-upload`: Devuelve `key`, `uploadUrl`, `metodo` (`POST`), `fields` y `expiraEnSegundos` (300). Requiere `categoria` (`radiografias`, `documentos` o `comprobantes`), `nombreArchivo`, `contentType` (`image/jpeg`, `image/png` o `application/pdf`) y `tamanoBytes` (entero de 1 a 26,214,400). Los valores inválidos devuelven 422 (`INVALID_CATEGORY`, `INVALID_FILENAME`, `INVALID_CONTENT_TYPE` o `INVALID_FILE_SIZE`). La política POST vincula el bucket configurado, la clave generada, el tipo declarado y el rango de tamaño; no inspecciona los bytes para verificar el MIME.
+- `AWS_S3_BUCKET` es opcional para iniciar con `deploy/aws/compose.yml` y no tiene bucket predeterminado. Si falta, está vacío o contiene solo espacios, una solicitud de subida válida devuelve **503 `STORAGE_SIGNING_ERROR`** sin intentar firmar. Otras fallas de firma también devuelven ese error genérico.
+- `GET /api/agendamiento/archivos/presign-download?key=...`: Devuelve 422 `MISSING_KEY` o `INVALID_KEY` si falta la clave o tiene formato inválido. Con clave válida devuelve **403 `FORBIDDEN_DOWNLOAD`** sin contactar S3, incluso para administradores. No se habilitará la firma hasta poder verificar el vínculo entre el archivo y el paciente desde el estudio clínico en MS2 y la asignación del profesional como responsable vigente de la historia clínica. La cita, el rol y los identificadores enviados por el cliente no prueban esa relación.
+
 ---
 
 ## 🛠️ Ejecución Local

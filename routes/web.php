@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ArchivoController;
 use App\Http\Controllers\CitaController;
 use App\Http\Controllers\HorarioController;
 use App\Http\Controllers\KpiController;
@@ -61,4 +62,10 @@ Route::prefix('api/agendamiento')->middleware('auth.keycloak')->group(function (
 
     // 6. Constructor de Reportes (Modo Manual - S3) - Restringido a Administradores
     Route::get('/reportes/{entidad}', [ReporteController::class, 'show'])->middleware('auth.keycloak:ADMIN');
+
+    // 7. Almacenamiento S3 - URLs prefirmadas
+    Route::middleware('auth.keycloak:ADMIN,ODONTOLOGO,RECEPCIONISTA')->group(function () {
+        Route::post('/archivos/presign-upload', [ArchivoController::class, 'presignUpload']);
+        Route::get('/archivos/presign-download', [ArchivoController::class, 'presignDownload']);
+    });
 });

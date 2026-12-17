@@ -40,4 +40,9 @@ return [
         'timeout_ms' => (int) env('MS1_TIMEOUT_MS', 2000),
     ],
 
+    's3' => [
+        'bucket' => env('AWS_S3_BUCKET'),
+        'region' => env('AWS_DEFAULT_REGION', env('AWS_REGION', 'us-east-1')),
+    ],
+
 ];
