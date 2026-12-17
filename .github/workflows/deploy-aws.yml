@@ -1,14 +1,16 @@
 name: Deploy to AWS
 
 on:
-  push:
-    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
+      - name: Verify exact main ref
+        shell: bash
+        run: test "$GITHUB_REF" = refs/heads/main
       - name: Checkout repository
         uses: actions/checkout@v4
 

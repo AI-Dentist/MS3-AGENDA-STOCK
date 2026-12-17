@@ -244,7 +244,7 @@ php artisan key:generate
 El archivo `.env` define `COMPOSE_FILE=deploy/aws/compose.yml` para que `docker compose up -d --build` opere directamente con la configuración de producción.
 
 ### CI/CD con GitHub Actions
-El flujo `.github/workflows/deploy-aws.yml` automatiza el despliegue ante cada push a la rama `main`:
+El flujo `.github/workflows/deploy-aws.yml` solo despliega mediante ejecución manual desde `main`:
 1. Realiza checkout del repositorio vía `actions/checkout@v4`.
 2. Sincroniza el código fuente hacia la instancia AWS mediante `rsync -az --delete --exclude .git --exclude .env` sobre SSH nativo con el secreto `AWS_SSH_KEY` (sin requerir deploy keys en la VPS para el repositorio privado).
 3. Reconstruye e inicia los contenedores con `docker compose up -d --build --remove-orphans`.
