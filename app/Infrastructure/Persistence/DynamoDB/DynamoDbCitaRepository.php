@@ -267,6 +267,48 @@ class DynamoDbCitaRepository implements CitaRepositoryInterface
         return $citas;
     }
 
+    /** @return list<Cita> */
+    public function findByPacienteId(string $pacienteId): array
+    {
+        $citas = [];
+
+        if (! DynamoDbConnectionManager::isAvailable()) {
+            if (! DynamoDbConnectionManager::canUseInMemoryFallback()) {
+                throw new \RuntimeException('Fallo de persistencia DynamoDB al listar citas: servicio no disponible.');
+            }
+
+            foreach (self::$inMemoryStore as $item) {
+                if ($item['paciente_id'] === $pacienteId) {
+                    $citas[] = $this->hydrate($item);
+                }
+            }
+
+            return $citas;
+        }
+
+        $request = [
+            'TableName' => self::TABLE_NAME,
+            'FilterExpression' => 'paciente_id = :paciente',
+            'ExpressionAttributeValues' => $this->marshaler->marshalItem([':paciente' => $pacienteId]),
+        ];
+
+        // An empty filtered page can still have a cursor. Propagate any scan failure
+        // rather than serving partial or cached results.
+        do {
+            $result = $this->client->scan($request);
+            foreach ($result['Items'] ?? [] as $rawItem) {
+                $item = $this->marshaler->unmarshalItem($rawItem);
+                if (($item['paciente_id'] ?? null) === $pacienteId) {
+                    $citas[] = $this->hydrate($item);
+                }
+            }
+
+            $request['ExclusiveStartKey'] = $result['LastEvaluatedKey'] ?? [];
+        } while ($request['ExclusiveStartKey'] !== []);
+
+        return $citas;
+    }
+
     private function hydrate(array $data): Cita
     {
         return new Cita(

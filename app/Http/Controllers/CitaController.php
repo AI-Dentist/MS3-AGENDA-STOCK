@@ -11,6 +11,7 @@ use App\Domain\Exceptions\CitaCollisionException;
 use App\Domain\Repositories\CitaRepositoryInterface;
 use App\Domain\Services\CitaFeatureExtractor;
 use App\Domain\Services\MlInferenceServiceInterface;
+use App\Infrastructure\Persistence\DynamoDB\DynamoDbCitaRepository;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
@@ -33,7 +34,44 @@ class CitaController extends Controller
 
     public function index(): JsonResponse
     {
-        $citas = $this->citaRepository->findAll();
+        return $this->listResponse($this->citaRepository->findAll());
+    }
+
+    public function misCitas(Request $request): JsonResponse
+    {
+        $jwtPayload = $request->attributes->get('jwt_payload');
+        $pacienteId = $jwtPayload['paciente_id'] ?? null;
+
+        if (! is_string($pacienteId) || trim($pacienteId) === '') {
+            return response()->json([
+                'success' => false,
+                'code' => 'FORBIDDEN_CLAIM',
+                'error' => 'Acceso denegado: El token de autenticación no contiene un claim paciente_id válido.',
+                'timestamp' => now()->toIso8601String(),
+            ], 403);
+        }
+
+        $pacienteId = trim($pacienteId);
+        try {
+            $citas = $this->citaRepository instanceof DynamoDbCitaRepository
+                ? $this->citaRepository->findByPacienteId($pacienteId)
+                : $this->citaRepository->findAll();
+        } catch (Throwable) {
+            return response()->json([
+                'success' => false,
+                'code' => 'CITAS_READ_UNAVAILABLE',
+                'error' => 'No se pudieron consultar las citas.',
+            ], 500);
+        }
+
+        $pacienteCitas = array_values(array_filter($citas, fn (Cita $cita) => $cita->pacienteId === $pacienteId));
+
+        return $this->listResponse($pacienteCitas);
+    }
+
+    /** @param array<Cita> $citas */
+    private function listResponse(array $citas): JsonResponse
+    {
         $citasArray = array_map(fn ($cita) => $cita->toArray(), $citas);
 
         $mlDisponible = false;

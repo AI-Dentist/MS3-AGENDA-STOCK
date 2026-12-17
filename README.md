@@ -117,6 +117,9 @@ El microservicio utiliza **Amazon DynamoDB** como motor de almacenamiento NoSQL 
 
 ### Agenda y Citas
 - `GET /api/agendamiento/citas`: Listar citas registradas. Enriquecido automáticamente con inferencias ML (`probabilidadNoShow`, `nivelRiesgo`, `accionRecomendada`) y metadato `mlDisponible: true`. Si el micro-sidecar no está disponible, responde exitosamente HTTP 200 con campos ML en `null` y `mlDisponible: false`.
+- `GET /api/agendamiento/mis-citas`: Listar únicamente las citas personales del usuario autenticado con rol `PACIENTE`. Usa el claim verificado `paciente_id` del JWT e ignora los identificadores enviados en query o body. Sin token responde **401 `UNAUTHORIZED`**; sin el rol requerido, **403 `FORBIDDEN_ROLE`**; sin un claim válido, **403 `FORBIDDEN_CLAIM`**.
+  - Lee todas las páginas de DynamoDB, incluso si una página intermedia está vacía. El enriquecimiento ML usa solo las citas del paciente; si el sidecar no está disponible, conserva HTTP 200 con `mlDisponible: false` y campos de predicción en `null`.
+  - Si falla la consulta en cualquier página, responde **HTTP 500** con `{"success":false,"code":"CITAS_READ_UNAVAILABLE","error":"No se pudieron consultar las citas."}`, sin resultados parciales, detalles del SDK ni llamadas a ML.
 - `POST /api/agendamiento/citas`: Crear cita con `Idempotency-Key`, validación de turnos del odontólogo y prevención de colisiones (`409 Conflict`). Opcionalmente admite `duracionEstimadaMin`, `tipoTratamiento` y `reservadaEn` para enriquecimiento de features ML.
 - `PATCH /api/agendamiento/citas/{id}/cancelar`: Cancelar una cita existente.
 - `PUT /api/agendamiento/citas/{id}/reprogramar`: Reprogramar a un nuevo horario verificando disponibilidad.

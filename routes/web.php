@@ -28,6 +28,8 @@ Route::prefix('api/agendamiento')->middleware('auth.keycloak')->group(function (
     Route::post('/horarios', [HorarioController::class, 'store'])->middleware('auth.keycloak:ADMIN');
 
     // 2. Agenda y Citas Odontológicas (CRUD Completo y Ciclo Clínico)
+    Route::get('/mis-citas', [CitaController::class, 'misCitas'])->middleware('auth.keycloak:PACIENTE');
+
     Route::middleware('auth.keycloak:ADMIN,RECEPCIONISTA,ODONTOLOGO')->group(function () {
         Route::get('/citas', [CitaController::class, 'index']);
         Route::get('/citas/{id}', [CitaController::class, 'show']);
