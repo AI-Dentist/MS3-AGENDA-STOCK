@@ -21,32 +21,54 @@ class DynamoDbConnectionManager
         $isTesting = env('APP_ENV') === 'testing'
             || (function_exists('app') && method_exists(app(), 'environment') && app()->environment('testing'));
 
-        if ($isTesting && ! env('DYNAMODB_TEST_LIVE', false)) {
+        $liveTesting = filter_var(env('DYNAMODB_TEST_LIVE', false), FILTER_VALIDATE_BOOLEAN);
+
+        if ($isTesting && ! $liveTesting) {
             self::$isAvailable = false;
 
             return false;
         }
 
-        $endpoint = env('DYNAMODB_ENDPOINT', 'http://127.0.0.1:8002');
-        if (! $endpoint) {
-            self::$isAvailable = false;
+        $endpoint = env('DYNAMODB_ENDPOINT');
+        if (! empty($endpoint)) {
+            $parts = parse_url($endpoint);
+            $host = $parts['host'] ?? '127.0.0.1';
+            $port = $parts['port'] ?? (($parts['scheme'] ?? 'http') === 'https' ? 443 : 80);
 
-            return false;
+            $fp = @fsockopen($host, (int) $port, $errno, $errstr, 0.05);
+            if ($fp) {
+                fclose($fp);
+                self::$isAvailable = true;
+            } else {
+                self::$isAvailable = false;
+            }
+
+            return self::$isAvailable;
         }
 
-        $parts = parse_url($endpoint);
-        $host = $parts['host'] ?? '127.0.0.1';
-        $port = $parts['port'] ?? (($parts['scheme'] ?? 'http') === 'https' ? 443 : 80);
-
-        $fp = @fsockopen($host, (int) $port, $errno, $errstr, 0.05);
-        if ($fp) {
-            fclose($fp);
-            self::$isAvailable = true;
-        } else {
-            self::$isAvailable = false;
-        }
+        // When DYNAMODB_ENDPOINT is absent or empty, cloud connectivity (AWS DynamoDB) is selected.
+        // AWS SDK uses default regional endpoint and IAM role credentials.
+        self::$isAvailable = true;
 
         return self::$isAvailable;
+    }
+
+    /**
+     * Determine whether fallback to in-memory store is permitted.
+     * In production, silent memory substitution is strictly forbidden.
+     * Fallback is only allowed in testing environments or when explicitly configured via DYNAMODB_FALLBACK_MEMORY=true.
+     */
+    public static function canUseInMemoryFallback(): bool
+    {
+        $explicitFallback = env('DYNAMODB_FALLBACK_MEMORY');
+        if ($explicitFallback !== null && $explicitFallback !== '') {
+            return filter_var($explicitFallback, FILTER_VALIDATE_BOOLEAN);
+        }
+
+        $isTesting = env('APP_ENV') === 'testing'
+            || (function_exists('app') && method_exists(app(), 'environment') && app()->environment('testing'));
+
+        return (bool) $isTesting;
     }
 
     public static function setAvailable(?bool $available): void

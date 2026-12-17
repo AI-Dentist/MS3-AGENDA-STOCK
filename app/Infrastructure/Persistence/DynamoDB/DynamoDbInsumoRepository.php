@@ -73,6 +73,8 @@ class DynamoDbInsumoRepository implements InsumoRepositoryInterface
                     throw $e;
                 }
             }
+        } elseif (! DynamoDbConnectionManager::canUseInMemoryFallback()) {
+            throw new \RuntimeException('Fallo de persistencia DynamoDB al consultar insumo por ID: servicio no disponible.');
         }
 
         $data = self::$inMemoryStore[$id] ?? null;
@@ -103,6 +105,8 @@ class DynamoDbInsumoRepository implements InsumoRepositoryInterface
                     throw $e;
                 }
             }
+        } elseif (! DynamoDbConnectionManager::canUseInMemoryFallback()) {
+            throw new \RuntimeException('Fallo de persistencia DynamoDB al consultar insumo por código: servicio no disponible.');
         }
 
         foreach (self::$inMemoryStore as $item) {
@@ -133,6 +137,8 @@ class DynamoDbInsumoRepository implements InsumoRepositoryInterface
                     throw $e;
                 }
             }
+        } elseif (! DynamoDbConnectionManager::canUseInMemoryFallback()) {
+            throw new \RuntimeException('Fallo de persistencia DynamoDB al listar insumos: servicio no disponible.');
         }
 
         $insumos = [];
@@ -146,7 +152,6 @@ class DynamoDbInsumoRepository implements InsumoRepositoryInterface
     public function save(Insumo $insumo): void
     {
         $itemArray = $insumo->toArray();
-        self::$inMemoryStore[$insumo->id] = $itemArray;
 
         if (DynamoDbConnectionManager::isAvailable()) {
             try {
@@ -154,20 +159,23 @@ class DynamoDbInsumoRepository implements InsumoRepositoryInterface
                     'TableName' => self::TABLE_NAME,
                     'Item' => $this->marshaler->marshalItem($itemArray),
                 ]);
+                self::$inMemoryStore[$insumo->id] = $itemArray;
+
+                return;
             } catch (Throwable $e) {
                 if (! $this->shouldFallback($e)) {
                     throw $e;
                 }
             }
+        } elseif (! DynamoDbConnectionManager::canUseInMemoryFallback()) {
+            throw new \RuntimeException('Fallo de persistencia DynamoDB al guardar insumo: servicio no disponible.');
         }
+
+        self::$inMemoryStore[$insumo->id] = $itemArray;
     }
 
     public function updateStock(string $id, int $nuevoStock): void
     {
-        if (isset(self::$inMemoryStore[$id])) {
-            self::$inMemoryStore[$id]['stock_actual'] = $nuevoStock;
-        }
-
         if (DynamoDbConnectionManager::isAvailable()) {
             try {
                 $this->client->updateItem([
@@ -178,11 +186,23 @@ class DynamoDbInsumoRepository implements InsumoRepositoryInterface
                         ':s' => $nuevoStock,
                     ]),
                 ]);
+
+                if (isset(self::$inMemoryStore[$id])) {
+                    self::$inMemoryStore[$id]['stock_actual'] = $nuevoStock;
+                }
+
+                return;
             } catch (Throwable $e) {
                 if (! $this->shouldFallback($e)) {
                     throw $e;
                 }
             }
+        } elseif (! DynamoDbConnectionManager::canUseInMemoryFallback()) {
+            throw new \RuntimeException('Fallo de persistencia DynamoDB al actualizar stock: servicio no disponible.');
+        }
+
+        if (isset(self::$inMemoryStore[$id])) {
+            self::$inMemoryStore[$id]['stock_actual'] = $nuevoStock;
         }
     }
 
@@ -200,12 +220,6 @@ class DynamoDbInsumoRepository implements InsumoRepositoryInterface
 
     private function shouldFallback(Throwable $e): bool
     {
-        $isTesting = env('APP_ENV') === 'testing'
-            || (function_exists('app') && method_exists(app(), 'environment') && app()->environment('testing'));
-
-        return $e instanceof AwsException
-            || $e instanceof ConnectException
-            || $isTesting
-            || env('DYNAMODB_FALLBACK_MEMORY', true);
+        return DynamoDbConnectionManager::canUseInMemoryFallback();
     }
 }

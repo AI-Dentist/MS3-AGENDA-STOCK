@@ -56,6 +56,8 @@ class DynamoDbCitaRepository implements CitaRepositoryInterface
                     throw $e;
                 }
             }
+        } elseif (! DynamoDbConnectionManager::canUseInMemoryFallback()) {
+            throw new \RuntimeException('Fallo de persistencia DynamoDB al consultar cita por ID: servicio no disponible.');
         }
 
         $data = self::$inMemoryStore[$id] ?? null;
@@ -86,6 +88,8 @@ class DynamoDbCitaRepository implements CitaRepositoryInterface
                     throw $e;
                 }
             }
+        } elseif (! DynamoDbConnectionManager::canUseInMemoryFallback()) {
+            throw new \RuntimeException('Fallo de persistencia DynamoDB al consultar cita por idempotency key: servicio no disponible.');
         }
 
         foreach (self::$inMemoryStore as $item) {
@@ -154,6 +158,8 @@ class DynamoDbCitaRepository implements CitaRepositoryInterface
                     throw $e;
                 }
             }
+        } elseif (! DynamoDbConnectionManager::canUseInMemoryFallback()) {
+            throw new \RuntimeException('Fallo de persistencia DynamoDB al validar colisión de cita: servicio no disponible.');
         }
 
         foreach (self::$inMemoryStore as $item) {
@@ -176,7 +182,6 @@ class DynamoDbCitaRepository implements CitaRepositoryInterface
     public function save(Cita $cita): void
     {
         $itemArray = $cita->toArray();
-        self::$inMemoryStore[$cita->id] = $itemArray;
 
         if (DynamoDbConnectionManager::isAvailable()) {
             try {
@@ -184,20 +189,23 @@ class DynamoDbCitaRepository implements CitaRepositoryInterface
                     'TableName' => self::TABLE_NAME,
                     'Item' => $this->marshaler->marshalItem($itemArray),
                 ]);
+                self::$inMemoryStore[$cita->id] = $itemArray;
+
+                return;
             } catch (Throwable $e) {
                 if (! $this->shouldFallback($e)) {
                     throw $e;
                 }
             }
+        } elseif (! DynamoDbConnectionManager::canUseInMemoryFallback()) {
+            throw new \RuntimeException('Fallo de persistencia DynamoDB al guardar cita: servicio no disponible.');
         }
+
+        self::$inMemoryStore[$cita->id] = $itemArray;
     }
 
     public function updateEstado(string $id, string $nuevoEstado): void
     {
-        if (isset(self::$inMemoryStore[$id])) {
-            self::$inMemoryStore[$id]['estado'] = $nuevoEstado;
-        }
-
         if (DynamoDbConnectionManager::isAvailable()) {
             try {
                 $this->client->updateItem([
@@ -208,11 +216,23 @@ class DynamoDbCitaRepository implements CitaRepositoryInterface
                         ':nuevo_estado' => $nuevoEstado,
                     ]),
                 ]);
+
+                if (isset(self::$inMemoryStore[$id])) {
+                    self::$inMemoryStore[$id]['estado'] = $nuevoEstado;
+                }
+
+                return;
             } catch (Throwable $e) {
                 if (! $this->shouldFallback($e)) {
                     throw $e;
                 }
             }
+        } elseif (! DynamoDbConnectionManager::canUseInMemoryFallback()) {
+            throw new \RuntimeException('Fallo de persistencia DynamoDB al actualizar estado de cita: servicio no disponible.');
+        }
+
+        if (isset(self::$inMemoryStore[$id])) {
+            self::$inMemoryStore[$id]['estado'] = $nuevoEstado;
         }
     }
 
@@ -235,6 +255,8 @@ class DynamoDbCitaRepository implements CitaRepositoryInterface
                     throw $e;
                 }
             }
+        } elseif (! DynamoDbConnectionManager::canUseInMemoryFallback()) {
+            throw new \RuntimeException('Fallo de persistencia DynamoDB al listar citas: servicio no disponible.');
         }
 
         $citas = [];
@@ -263,12 +285,6 @@ class DynamoDbCitaRepository implements CitaRepositoryInterface
 
     private function shouldFallback(Throwable $e): bool
     {
-        $isTesting = env('APP_ENV') === 'testing'
-            || (function_exists('app') && method_exists(app(), 'environment') && app()->environment('testing'));
-
-        return $e instanceof AwsException
-            || $e instanceof ConnectException
-            || $isTesting
-            || env('DYNAMODB_FALLBACK_MEMORY', true);
+        return DynamoDbConnectionManager::canUseInMemoryFallback();
     }
 }

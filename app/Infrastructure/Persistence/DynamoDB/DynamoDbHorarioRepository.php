@@ -78,6 +78,8 @@ class DynamoDbHorarioRepository implements HorarioRepositoryInterface
                     throw $e;
                 }
             }
+        } elseif (! DynamoDbConnectionManager::canUseInMemoryFallback()) {
+            throw new \RuntimeException('Fallo de persistencia DynamoDB al consultar horarios por odontólogo: servicio no disponible.');
         }
 
         $horarios = [];
@@ -109,6 +111,8 @@ class DynamoDbHorarioRepository implements HorarioRepositoryInterface
                     throw $e;
                 }
             }
+        } elseif (! DynamoDbConnectionManager::canUseInMemoryFallback()) {
+            throw new \RuntimeException('Fallo de persistencia DynamoDB al listar horarios: servicio no disponible.');
         }
 
         $horarios = [];
@@ -122,7 +126,6 @@ class DynamoDbHorarioRepository implements HorarioRepositoryInterface
     public function save(Horario $horario): void
     {
         $itemArray = $horario->toArray();
-        self::$inMemoryStore[$horario->id] = $itemArray;
 
         if (DynamoDbConnectionManager::isAvailable()) {
             try {
@@ -130,12 +133,19 @@ class DynamoDbHorarioRepository implements HorarioRepositoryInterface
                     'TableName' => self::TABLE_NAME,
                     'Item' => $this->marshaler->marshalItem($itemArray),
                 ]);
+                self::$inMemoryStore[$horario->id] = $itemArray;
+
+                return;
             } catch (Throwable $e) {
                 if (! $this->shouldFallback($e)) {
                     throw $e;
                 }
             }
+        } elseif (! DynamoDbConnectionManager::canUseInMemoryFallback()) {
+            throw new \RuntimeException('Fallo de persistencia DynamoDB al guardar horario: servicio no disponible.');
         }
+
+        self::$inMemoryStore[$horario->id] = $itemArray;
     }
 
     private function hydrate(array $data): Horario
@@ -154,12 +164,6 @@ class DynamoDbHorarioRepository implements HorarioRepositoryInterface
 
     private function shouldFallback(Throwable $e): bool
     {
-        $isTesting = env('APP_ENV') === 'testing'
-            || (function_exists('app') && method_exists(app(), 'environment') && app()->environment('testing'));
-
-        return $e instanceof AwsException
-            || $e instanceof ConnectException
-            || $isTesting
-            || env('DYNAMODB_FALLBACK_MEMORY', true);
+        return DynamoDbConnectionManager::canUseInMemoryFallback();
     }
 }

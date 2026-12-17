@@ -33,7 +33,6 @@ class DynamoDbMovimientoStockRepository implements MovimientoStockRepositoryInte
     public function save(MovimientoStock $movimiento): void
     {
         $itemArray = $movimiento->toArray();
-        self::$inMemoryStore[$movimiento->id] = $itemArray;
 
         if (DynamoDbConnectionManager::isAvailable()) {
             try {
@@ -41,12 +40,19 @@ class DynamoDbMovimientoStockRepository implements MovimientoStockRepositoryInte
                     'TableName' => self::TABLE_NAME,
                     'Item' => $this->marshaler->marshalItem($itemArray),
                 ]);
+                self::$inMemoryStore[$movimiento->id] = $itemArray;
+
+                return;
             } catch (Throwable $e) {
                 if (! $this->shouldFallback($e)) {
                     throw $e;
                 }
             }
+        } elseif (! DynamoDbConnectionManager::canUseInMemoryFallback()) {
+            throw new \RuntimeException('Fallo de persistencia DynamoDB al guardar movimiento de stock: servicio no disponible.');
         }
+
+        self::$inMemoryStore[$movimiento->id] = $itemArray;
     }
 
     public function findByInsumoId(string $insumoId): array
@@ -71,6 +77,8 @@ class DynamoDbMovimientoStockRepository implements MovimientoStockRepositoryInte
                     throw $e;
                 }
             }
+        } elseif (! DynamoDbConnectionManager::canUseInMemoryFallback()) {
+            throw new \RuntimeException('Fallo de persistencia DynamoDB al consultar movimientos de stock por insumo: servicio no disponible.');
         }
 
         $movimientos = [];
@@ -102,6 +110,8 @@ class DynamoDbMovimientoStockRepository implements MovimientoStockRepositoryInte
                     throw $e;
                 }
             }
+        } elseif (! DynamoDbConnectionManager::canUseInMemoryFallback()) {
+            throw new \RuntimeException('Fallo de persistencia DynamoDB al listar movimientos de stock: servicio no disponible.');
         }
 
         $movimientos = [];
@@ -129,12 +139,6 @@ class DynamoDbMovimientoStockRepository implements MovimientoStockRepositoryInte
 
     private function shouldFallback(Throwable $e): bool
     {
-        $isTesting = env('APP_ENV') === 'testing'
-            || (function_exists('app') && method_exists(app(), 'environment') && app()->environment('testing'));
-
-        return $e instanceof AwsException
-            || $e instanceof ConnectException
-            || $isTesting
-            || env('DYNAMODB_FALLBACK_MEMORY', true);
+        return DynamoDbConnectionManager::canUseInMemoryFallback();
     }
 }
