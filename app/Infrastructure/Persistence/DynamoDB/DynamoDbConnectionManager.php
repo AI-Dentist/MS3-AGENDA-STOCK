@@ -2,6 +2,8 @@
 
 namespace App\Infrastructure\Persistence\DynamoDB;
 
+use Illuminate\Support\Env;
+
 class DynamoDbConnectionManager
 {
     private static ?bool $isAvailable = null;
@@ -46,9 +48,8 @@ class DynamoDbConnectionManager
             return self::$isAvailable;
         }
 
-        // When DYNAMODB_ENDPOINT is absent or empty, cloud connectivity (AWS DynamoDB) is selected.
-        // AWS SDK uses default regional endpoint and IAM role credentials.
-        self::$isAvailable = true;
+        // Only an absent endpoint selects AWS DynamoDB; an explicit empty or false value disables it.
+        self::$isAvailable = ! Env::getRepository()->has('DYNAMODB_ENDPOINT');
 
         return self::$isAvailable;
     }

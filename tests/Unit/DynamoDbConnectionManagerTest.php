@@ -4,6 +4,7 @@ namespace Tests\Unit;
 
 use App\Infrastructure\Persistence\DynamoDB\DynamoDbConnectionManager;
 use Illuminate\Support\Env;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class DynamoDbConnectionManagerTest extends TestCase
@@ -25,16 +26,29 @@ class DynamoDbConnectionManagerTest extends TestCase
     {
         DynamoDbConnectionManager::reset();
         Env::getRepository()->set('DYNAMODB_TEST_LIVE', 'true');
-        Env::getRepository()->set('DYNAMODB_ENDPOINT', '');
+        Env::getRepository()->clear('DYNAMODB_ENDPOINT');
         putenv('DYNAMODB_TEST_LIVE=true');
         $_ENV['DYNAMODB_TEST_LIVE'] = 'true';
-        putenv('DYNAMODB_ENDPOINT=');
-        $_ENV['DYNAMODB_ENDPOINT'] = '';
+        putenv('DYNAMODB_ENDPOINT');
+        unset($_ENV['DYNAMODB_ENDPOINT'], $_SERVER['DYNAMODB_ENDPOINT']);
 
         $this->assertTrue(
             DynamoDbConnectionManager::isAvailable(),
             'DynamoDbConnectionManager should select AWS cloud connectivity as available when DYNAMODB_ENDPOINT is absent'
         );
+    }
+
+    #[TestWith([''])]
+    #[TestWith(['false'])]
+    public function test_explicitly_disabled_endpoint_keeps_sdk_off_with_memory_fallback(string $endpoint): void
+    {
+        DynamoDbConnectionManager::reset();
+        Env::getRepository()->set('DYNAMODB_TEST_LIVE', 'true');
+        Env::getRepository()->set('DYNAMODB_ENDPOINT', $endpoint);
+        Env::getRepository()->set('DYNAMODB_FALLBACK_MEMORY', 'true');
+
+        $this->assertTrue(DynamoDbConnectionManager::canUseInMemoryFallback());
+        $this->assertFalse(DynamoDbConnectionManager::isAvailable());
     }
 
     public function test_probes_custom_endpoint_when_dynamodb_endpoint_is_explicitly_configured(): void
