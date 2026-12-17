@@ -88,7 +88,7 @@ class RealDataClustersTest extends TestCase
             ]);
         $this->app->instance(MlInferenceServiceInterface::class, $mlService);
 
-        $response = $this->getJson('/api/agendamiento/ml/clusters');
+        $response = $this->withToken(MlClusterAccessTest::token(['ADMIN']))->getJson('/api/agendamiento/ml/clusters');
 
         $response->assertStatus(200)
             ->assertJsonPath('success', true)

@@ -44,6 +44,9 @@ interface MlInferenceServiceInterface
      */
     public function getClusters(?string $callerBearerToken = null): array;
 
+    /** Obtiene solo la rotación de inventario, sin consultar ni segmentar pacientes. */
+    public function getStockClusters(): array;
+
     /**
      * Verifica el estado del micro-servicio de Machine Learning.
      *

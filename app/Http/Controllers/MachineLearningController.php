@@ -6,6 +6,7 @@ use App\Application\UseCases\ClasificarStockUseCase;
 use App\Application\UseCases\PredecirNoShowUseCase;
 use App\Application\UseCases\SegmentarPacientesUseCase;
 use App\Domain\Services\MlInferenceServiceInterface;
+use App\Http\Middleware\KeycloakAuthMiddleware;
 use App\Infrastructure\Services\MlSidecarUnavailableException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -75,11 +76,29 @@ class MachineLearningController extends Controller
         }
     }
 
-    public function clusters(Request $request): JsonResponse
+    public function clusters(Request $request, KeycloakAuthMiddleware $auth): JsonResponse
     {
+        if (! $request->attributes->has('jwt_payload')) {
+            return response()->json([
+                'success' => false,
+                'error' => 'No autorizado: Token Bearer de Keycloak requerido.',
+                'code' => 'UNAUTHORIZED',
+                'realm' => 'dental-platform',
+                'timestamp' => now()->toIso8601String(),
+            ], 401);
+        }
+
+        // The stock route policy already ran. Reuse Keycloak's role matcher on the verified request.
+        $includePatients = $auth->handle($request, fn () => response()->noContent(), 'ADMIN', 'ODONTOLOGO')->isSuccessful();
+
         try {
-            $callerBearerToken = $request->bearerToken();
-            $clusters = $this->mlService->getClusters($callerBearerToken);
+            if ($includePatients) {
+                $clusters = $this->mlService->getClusters($request->bearerToken());
+            } else {
+                $clusters = $this->mlService->getStockClusters();
+                $clusters['pacientes'] = ['distribucion' => (object) [], 'asignaciones' => []];
+            }
+            $clusters['stock'] = $clusters['insumos'];
 
             return response()->json([
                 'success' => true,
@@ -97,7 +116,7 @@ class MachineLearningController extends Controller
             return response()->json([
                 'success' => false,
                 'code' => 'ML_CLUSTERING_ERROR',
-                'error' => 'Error al obtener clusters: '.$e->getMessage(),
+                'error' => $includePatients ? 'Error al obtener clusters: '.$e->getMessage() : 'Error al obtener clusters de stock.',
                 'timestamp' => now()->toIso8601String(),
             ], 500);
         }

@@ -18,7 +18,7 @@ import joblib
 import pandas as pd
 import numpy as np
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 MODELS_DIR = os.path.join(os.path.dirname(__file__), "models")
 
@@ -261,6 +261,11 @@ class BatchClusterRequest(BaseModel):
     insumos: List[BatchStockItem]
 
 
+class StockBatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    insumos: List[BatchStockItem]
+
+
 class PatientAssignment(BaseModel):
     paciente_id: str
     cluster: str
@@ -298,6 +303,13 @@ class StockClustersResult(BaseModel):
 
 class BatchClusterResponse(BaseModel):
     pacientes: PatientClustersResult
+    insumos: StockClustersResult
+    modeloVersion: str = CLUSTER_VERSION
+    datosSinteticos: bool = True
+    datosEntrenamientoSinteticos: bool = True
+
+
+class StockBatchResponse(BaseModel):
     insumos: StockClustersResult
     modeloVersion: str = CLUSTER_VERSION
     datosSinteticos: bool = True
@@ -563,24 +575,32 @@ def batch_cluster(payload: BatchClusterRequest):
     for a in pac_asignaciones:
         pac_distribucion[a.cluster] = pac_distribucion.get(a.cluster, 0) + 1
 
-    # Stock assignments
-    ins_asignaciones = [_cluster_stock_single(s) for s in payload.insumos]
-    ins_distribucion: Dict[str, int] = {name: 0 for name in STOCK_CLUSTER_NAMES}
-    for a in ins_asignaciones:
-        ins_distribucion[a.cluster] = ins_distribucion.get(a.cluster, 0) + 1
-
+    stock = _stock_clusters(payload.insumos)
     return BatchClusterResponse(
         pacientes=PatientClustersResult(
             centroides=_get_patient_centroids(),
             distribucion=pac_distribucion,
             asignaciones=pac_asignaciones,
         ),
-        insumos=StockClustersResult(
-            centroides=_get_stock_centroids(),
-            distribucion=ins_distribucion,
-            asignaciones=ins_asignaciones,
-        ),
+        insumos=stock,
     )
+
+
+def _stock_clusters(items: List[BatchStockItem]) -> StockClustersResult:
+    assignments = [_cluster_stock_single(item) for item in items]
+    distribution: Dict[str, int] = {name: 0 for name in STOCK_CLUSTER_NAMES}
+    for assignment in assignments:
+        distribution[assignment.cluster] += 1
+    return StockClustersResult(
+        centroides=_get_stock_centroids(), distribucion=distribution, asignaciones=assignments,
+    )
+
+
+@app.post("/batch-cluster/stock", response_model=StockBatchResponse)
+def stock_batch(payload: StockBatchRequest):
+    if "stock_clustering" not in models:
+        raise HTTPException(status_code=503, detail="Modelo de clustering de stock no disponible.")
+    return StockBatchResponse(insumos=_stock_clusters(payload.insumos))
 
 
 @app.get("/model-card")

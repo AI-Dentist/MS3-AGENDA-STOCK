@@ -8,13 +8,32 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 import pytest
 from fastapi.testclient import TestClient
-from ml_service.main import app
+from ml_service.main import app, models
 
 
 @pytest.fixture(scope="module")
 def client():
     with TestClient(app) as c:
         yield c
+
+
+def test_stock_batch_matches_full_rotation_without_patient_model(client, monkeypatch):
+    items = [STOCK_ALTA, STOCK_BAJA]
+    full = client.post("/batch-cluster", json={"pacientes": [], "insumos": items})
+    assert full.status_code == 200
+    monkeypatch.delitem(models, "patient_clustering")
+
+    res = client.post("/batch-cluster/stock", json={"insumos": items})
+    assert res.status_code == 200
+    expected = full.json()
+    del expected["pacientes"]
+    assert res.json() == expected
+    assert client.post("/batch-cluster/stock", json={"insumos": items, "pacientes": []}).status_code == 422
+
+    monkeypatch.delitem(models, "stock_clustering")
+    unavailable = client.post("/batch-cluster/stock", json={"insumos": items})
+    assert unavailable.status_code == 503
+    assert unavailable.json() == {"detail": "Modelo de clustering de stock no disponible."}
 
 
 # ---------------------------------------------------------------------------

@@ -80,7 +80,11 @@ El microservicio **MS3-AGENDA-STOCK** consume la información financiera de paci
 
 ## 4. Contrato JSON Aditivo para Frontend (Vue)
 
-El endpoint `GET /api/agendamiento/ml/clusters` preserva todos los campos existentes de forma retrocompatible e incorpora los nuevos metadatos de gasto real:
+El endpoint `GET /api/agendamiento/ml/clusters` solo calcula y devuelve segmentos de pacientes para `ADMIN` y `ODONTOLOGO` con JWT verificado. `ASISTENTE` y `RECEPCIONISTA` usan `/batch-cluster/stock` en el sidecar sin consultas de pacientes ni a MS1. Reciben `pacientes: {"distribucion": {}, "asignaciones": []}` y la rotación real en `data.stock`, con `data.insumos` como alias en ambos perfiles. Otros roles reciben `403 FORBIDDEN_ROLE`.
+
+La inferencia individual de `POST /api/agendamiento/ml/cluster-paciente` también requiere `ADMIN` u `ODONTOLOGO` con JWT verificado. La denegación ocurre antes de contactar al sidecar.
+
+Ejemplo de la sección de pacientes para usuarios autorizados:
 
 ```json
 {

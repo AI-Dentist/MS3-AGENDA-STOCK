@@ -151,9 +151,9 @@ El microservicio utiliza **Amazon DynamoDB** como motor de almacenamiento NoSQL 
 ### Machine Learning
 - `GET /api/agendamiento/ml/health`: Estado del motor de inferencia y modelos cargados en memoria.
 - `POST /api/agendamiento/ml/predict-noshow`: Estimar probabilidad de inasistencia de una cita (S10). Alias retrocompatible: `POST /api/agendamiento/ml/predict-no-show`. Ante caída del sidecar responde **503 `ML_SERVICE_UNAVAILABLE`**.
-- `GET /api/agendamiento/ml/clusters`: Obtener centroides, distribución y asignaciones de clústeres para pacientes e inventario desde DynamoDB (S11), enriquecido con gasto real en efectivo desde MS1 ERP vía GraphQL (S2). Transparencia de imputación y estimación (ver [`docs/ms1-spending-integration.md`](docs/ms1-spending-integration.md)). Ante caída del sidecar responde **503 `ML_SERVICE_UNAVAILABLE`**.
+- `GET /api/agendamiento/ml/clusters`: Requiere un JWT verificado. `ADMIN` y `ODONTOLOGO` reciben segmentos de pacientes y rotación de inventario; `ASISTENTE` y `RECEPCIONISTA` reciben solo rotación y `pacientes: {"distribucion": {}, "asignaciones": []}`. Los demás roles reciben **403 `FORBIDDEN_ROLE`**. `data.stock` contiene centroides, distribución y asignaciones de inventario; `data.insumos` se mantiene como alias. Para el gasto de pacientes, ver [`docs/ms1-spending-integration.md`](docs/ms1-spending-integration.md). Ante caída del sidecar responde **503 `ML_SERVICE_UNAVAILABLE`**.
 - `GET /api/agendamiento/ml/model-card`: Consultar ficha técnica del modelo con métricas de evaluación offline (accuracy, precision, recall, F1, ROC-AUC para No-Show; Silhouette score para clustering de pacientes e inventario) y metadato `datosSinteticos: true` (S9). Alias: `/model_card`.
-- `POST /api/agendamiento/ml/cluster-paciente`: Segmentación de comportamiento de paciente.
+- `POST /api/agendamiento/ml/cluster-paciente`: Segmentación de comportamiento de paciente. Requiere un JWT verificado con rol `ADMIN` u `ODONTOLOGO`; otros roles reciben **403 `FORBIDDEN_ROLE`** antes de la inferencia.
 - `POST /api/agendamiento/ml/cluster-stock`: Clasificación ABC de criticidad de insumos.
 
 ### KPIs Ejecutivos

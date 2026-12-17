@@ -83,11 +83,12 @@ class MachineLearningApiTest extends TestCase
     {
         $this->withMockMl(0.5);
 
-        $response = $this->postJson('/api/agendamiento/ml/predict-noshow', [
-            'cita_id' => 'cita-001',
-            'paciente_id' => 'pac-001',
-            'fecha_hora' => '2027-01-15 10:00:00',
-        ]);
+        $response = $this->withToken(MlClusterAccessTest::token(['RECEPCIONISTA']))
+            ->postJson('/api/agendamiento/ml/predict-noshow', [
+                'cita_id' => 'cita-001',
+                'paciente_id' => 'pac-001',
+                'fecha_hora' => '2027-01-15 10:00:00',
+            ]);
 
         $response->assertStatus(200)
             ->assertJson(['success' => true]);
@@ -97,11 +98,12 @@ class MachineLearningApiTest extends TestCase
     {
         $this->withMockMl(0.5);
 
-        $response = $this->postJson('/api/agendamiento/ml/predict-no-show', [
-            'cita_id' => 'cita-001',
-            'paciente_id' => 'pac-001',
-            'fecha_hora' => '2027-01-15 10:00:00',
-        ]);
+        $response = $this->withToken(MlClusterAccessTest::token(['RECEPCIONISTA']))
+            ->postJson('/api/agendamiento/ml/predict-no-show', [
+                'cita_id' => 'cita-001',
+                'paciente_id' => 'pac-001',
+                'fecha_hora' => '2027-01-15 10:00:00',
+            ]);
 
         $response->assertStatus(200)
             ->assertJson(['success' => true]);
@@ -311,7 +313,7 @@ class MachineLearningApiTest extends TestCase
     {
         $this->withMockMl(0.5);
 
-        $response = $this->getJson('/api/agendamiento/ml/clusters');
+        $response = $this->withToken(MlClusterAccessTest::token(['ROLE_DENTISTA']))->getJson('/api/agendamiento/ml/clusters');
 
         $response->assertStatus(200)
             ->assertJson(['success' => true]);
@@ -330,12 +332,13 @@ class MachineLearningApiTest extends TestCase
     {
         $this->withMockMl(0.5);
 
-        $response = $this->getJson('/api/agendamiento/ml/clusters');
+        $response = $this->withToken(MlClusterAccessTest::token([' admin ']))->getJson('/api/agendamiento/ml/clusters');
 
         $response->assertStatus(200);
 
         $insumos = $response->json('data.insumos');
         $this->assertNotNull($insumos, 'Must have insumos section');
+        $this->assertSame($insumos, $response->json('data.stock'));
 
         $centroides = $insumos['centroides'];
         $clusterNames = array_column($centroides, 'cluster');
@@ -348,7 +351,7 @@ class MachineLearningApiTest extends TestCase
     {
         $this->withMockMl(0.5);
 
-        $response = $this->getJson('/api/agendamiento/ml/clusters');
+        $response = $this->withToken(MlClusterAccessTest::token(['ODONTOLOGO']))->getJson('/api/agendamiento/ml/clusters');
 
         $response->assertStatus(200);
         $data = $response->json('data');
@@ -367,9 +370,10 @@ class MachineLearningApiTest extends TestCase
         );
         $this->app->instance(MlInferenceServiceInterface::class, $mock);
 
-        $response = $this->getJson('/api/agendamiento/ml/clusters');
+        $response = $this->withToken(MlClusterAccessTest::token(['ADMIN']))->getJson('/api/agendamiento/ml/clusters');
 
         $response->assertStatus(503)
-            ->assertJsonPath('code', 'ML_SERVICE_UNAVAILABLE');
+            ->assertJsonPath('code', 'ML_SERVICE_UNAVAILABLE')
+            ->assertJsonPath('error', 'El micro-sidecar de Machine Learning no está disponible: Sidecar down');
     }
 }

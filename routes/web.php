@@ -45,6 +45,7 @@ Route::prefix('api/agendamiento')->middleware('auth.keycloak')->group(function (
         Route::get('/stock', [StockController::class, 'index']);
         Route::post('/stock/movimientos', [StockController::class, 'registrarMovimiento']);
         Route::get('/stock/{id}/kardex', [StockController::class, 'kardex']);
+        Route::get('/ml/clusters', [MachineLearningController::class, 'clusters']);
     });
 
     // 4. Módulo de Machine Learning (Supervisado y No Supervisado)
@@ -52,10 +53,10 @@ Route::prefix('api/agendamiento')->middleware('auth.keycloak')->group(function (
         Route::get('/health', [MachineLearningController::class, 'health']);
         Route::post('/predict-noshow', [MachineLearningController::class, 'predictNoShow']);
         Route::post('/predict-no-show', [MachineLearningController::class, 'predictNoShow']);
-        Route::get('/clusters', [MachineLearningController::class, 'clusters']);
         Route::get('/model-card', [MachineLearningController::class, 'modelCard']);
         Route::get('/model_card', [MachineLearningController::class, 'modelCard']);
-        Route::post('/cluster-paciente', [MachineLearningController::class, 'clusterPatient']);
+        Route::post('/cluster-paciente', [MachineLearningController::class, 'clusterPatient'])
+            ->middleware('auth.keycloak:ADMIN,ODONTOLOGO');
         Route::post('/cluster-stock', [MachineLearningController::class, 'clusterStock']);
     });
 

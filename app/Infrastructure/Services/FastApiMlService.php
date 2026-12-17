@@ -119,10 +119,25 @@ class FastApiMlService implements MlInferenceServiceInterface
 
     public function getClusters(?string $callerBearerToken = null): array
     {
+        return $this->getClusterBatch(true, $callerBearerToken);
+    }
+
+    public function getStockClusters(): array
+    {
+        try {
+            return $this->getClusterBatch(false);
+        } catch (Throwable) {
+            // Do not expose sidecar bodies, transport details, or repository exceptions.
+            throw new MlSidecarUnavailableException('Error en batch-cluster de stock.');
+        }
+    }
+
+    private function getClusterBatch(bool $includePatients, ?string $callerBearerToken = null): array
+    {
         try {
             // 1. Recolectar métricas de pacientes desde el repositorio de citas (S8) y gasto MS1 (S2)
             $pacientesData = [];
-            if ($this->citaRepository !== null) {
+            if ($includePatients && $this->citaRepository !== null) {
                 $citas = $this->citaRepository->findAll();
                 $citasByPaciente = [];
                 foreach ($citas as $c) {
@@ -265,6 +280,10 @@ class FastApiMlService implements MlInferenceServiceInterface
                 }
             }
 
+            if (! $includePatients) {
+                return $this->requestStockBatch($insumosData);
+            }
+
             $response = Http::timeout(5)->post("{$this->baseUrl}/batch-cluster", [
                 'pacientes' => $pacientesData,
                 'insumos' => $insumosData,
@@ -283,6 +302,57 @@ class FastApiMlService implements MlInferenceServiceInterface
         } catch (Throwable $e) {
             throw new MlSidecarUnavailableException('No se pudo conectar con el servicio FastAPI de clusters: '.$e->getMessage(), 0, $e);
         }
+    }
+
+    private function requestStockBatch(array $inputs): array
+    {
+        $response = Http::timeout(5)->withoutRedirecting()->post("{$this->baseUrl}/batch-cluster/stock", ['insumos' => $inputs]);
+        $stock = $response->json('insumos');
+        $version = $response->json('modeloVersion');
+        if (! $response->successful() || ! is_string($version) || ! preg_match('/\AK-Means-v[0-9]+\.[0-9]+\z/', $version)
+            || ! is_array($stock['centroides'] ?? null) || ! is_array($stock['asignaciones'] ?? null)) {
+            throw new MlSidecarUnavailableException('Respuesta de stock inválida.');
+        }
+
+        // Rebuild the public stock schema from approved scalars and the inventory we sent.
+        $labels = ['Alta Rotación Crítica', 'Consumo Estándar', 'Baja Rotación'];
+        $features = array_flip(['consumo_mensual', 'costo_unitario', 'dias_reabastecimiento']);
+        $centroids = [];
+        foreach ($stock['centroides'] as $item) {
+            $id = $item['cluster_id'] ?? null;
+            if (! is_int($id) || ! isset($labels[$id]) || ! is_array($item['valores'] ?? null)) {
+                throw new MlSidecarUnavailableException('Centroide de stock inválido.');
+            }
+            $values = array_filter(array_intersect_key($item['valores'], $features),
+                fn ($value) => (is_float($value) || is_int($value)) && is_finite($value));
+            $centroids[] = ['cluster' => $labels[$id], 'cluster_id' => $id, 'valores' => (object) $values];
+        }
+
+        $inventory = array_column($inputs, null, 'insumo_id');
+        $assignments = [];
+        $distribution = array_fill_keys($labels, 0);
+        foreach ($stock['asignaciones'] as $item) {
+            $id = $item['cluster_id'] ?? null;
+            $supply = $item['insumo_id'] ?? null;
+            if (! is_int($id) || ! isset($labels[$id]) || ! is_string($supply) || ! isset($inventory[$supply])) {
+                throw new MlSidecarUnavailableException('Asignación de stock inválida.');
+            }
+            $assignments[] = ['insumo_id' => $supply, 'cluster' => $labels[$id], 'cluster_id' => $id,
+                'featuresImputadas' => $inventory[$supply]['featuresImputadas'],
+                'featuresEstimadas' => $inventory[$supply]['featuresEstimadas']];
+            unset($inventory[$supply]);
+            $distribution[$labels[$id]]++;
+        }
+        if ($inventory !== []) {
+            throw new MlSidecarUnavailableException('Asignaciones de stock incompletas.');
+        }
+
+        return [
+            'insumos' => ['centroides' => $centroids, 'distribucion' => $distribution, 'asignaciones' => $assignments],
+            'modeloVersion' => $version,
+            'datosSinteticos' => true,
+            'datosEntrenamientoSinteticos' => true,
+        ];
     }
 
     public function checkHealth(): array

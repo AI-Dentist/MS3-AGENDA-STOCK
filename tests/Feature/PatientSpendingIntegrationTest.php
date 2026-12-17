@@ -8,6 +8,7 @@ use App\Domain\Entities\MovimientoStock;
 use App\Domain\Repositories\CitaRepositoryInterface;
 use App\Domain\Repositories\InsumoRepositoryInterface;
 use App\Domain\Repositories\MovimientoStockRepositoryInterface;
+use App\Domain\Services\MlInferenceServiceInterface;
 use Firebase\JWT\JWT;
 use Illuminate\Support\Facades\Http;
 use Mockery;
@@ -296,8 +297,9 @@ class PatientSpendingIntegrationTest extends TestCase
             ->assertJsonPath('data.pacientes.asignaciones.0.featuresEstimadas.0', 'gasto_total_estimado');
     }
 
-    public function test_clusters_without_bearer_token_fails_closed_to_estimated(): void
+    public function test_service_without_bearer_token_fails_closed_to_estimated(): void
     {
+        Http::preventStrayRequests();
         Http::fake([
             'http://127.0.0.1:8005/batch-cluster' => function ($request) {
                 $payload = json_decode($request->body(), true);
@@ -334,13 +336,13 @@ class PatientSpendingIntegrationTest extends TestCase
             },
         ]);
 
-        $response = $this->getJson('/api/agendamiento/ml/clusters');
-
-        $response->assertStatus(200)
-            ->assertJsonPath('success', true)
-            ->assertJsonPath('data.pacientes.asignaciones.0.gasto_total_real', null)
-            ->assertJsonPath('data.pacientes.asignaciones.0.gasto_origen', 'estimado_fallback')
-            ->assertJsonPath('data.pacientes.asignaciones.0.gasto_real_observado', false)
-            ->assertJsonPath('data.pacientes.asignaciones.0.featuresEstimadas.0', 'gasto_total_estimado');
+        // Anonymous HTTP is denied. Preserve the outbound billing fallback at the service boundary.
+        $data = $this->app->make(MlInferenceServiceInterface::class)->getClusters();
+        $assignment = $data['pacientes']['asignaciones'][0];
+        $this->assertNull($assignment['gasto_total_real']);
+        $this->assertSame('estimado_fallback', $assignment['gasto_origen']);
+        $this->assertFalse($assignment['gasto_real_observado']);
+        $this->assertSame('gasto_total_estimado', $assignment['featuresEstimadas'][0]);
+        Http::assertSentCount(1);
     }
 }
