@@ -4,6 +4,7 @@ namespace App\Infrastructure\Persistence\DynamoDB;
 
 use App\Domain\Entities\Insumo;
 use App\Domain\Entities\MovimientoStock;
+use App\Domain\Exceptions\StockMovementException;
 use App\Domain\Repositories\StockMovementWriterInterface;
 use Aws\DynamoDb\DynamoDbClient;
 use Aws\DynamoDb\Marshaler;
@@ -18,8 +19,17 @@ class DynamoDbStockMovementWriter implements StockMovementWriterInterface
         $this->marshaler = new Marshaler;
     }
 
+    private function ensureEndpointEnabled(): void
+    {
+        if (DynamoDbConnectionManager::isEndpointDisabled()) {
+            throw StockMovementException::unavailable();
+        }
+    }
+
     private function read(string $table, string $id): ?array
     {
+        $this->ensureEndpointEnabled();
+
         $result = $this->client->getItem([
             'TableName' => $table,
             'Key' => $this->marshaler->marshalItem(['id' => $id]),
@@ -61,6 +71,8 @@ class DynamoDbStockMovementWriter implements StockMovementWriterInterface
 
     public function commit(Insumo $previous, MovimientoStock $movement, string $payloadHash, array $body): void
     {
+        $this->ensureEndpointEnabled();
+
         $item = $movement->toArray();
         $item['payload_hash'] = $payloadHash;
         $item['response_status'] = 201;

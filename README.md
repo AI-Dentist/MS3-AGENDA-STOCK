@@ -243,6 +243,8 @@ docker compose run --rm ms3-agenda php artisan dynamodb:setup
 docker compose run --rm ms3-agenda php artisan dynamodb:setup --seed
 ```
 
+Si `DYNAMODB_ENDPOINT` no está definido, se usa AWS DynamoDB; si contiene una URL, se usa ese endpoint. Definirlo vacío (`DYNAMODB_ENDPOINT=`) o como `false` deshabilita DynamoDB explícitamente. En ese caso, `dynamodb:setup` (también con `--seed`) sale con código `1` sin listar ni crear tablas ni sembrar datos, y el registro de movimientos de stock responde **503 `STOCK_WRITE_UNAVAILABLE`** sin escribir datos.
+
 ### Configuración de Entorno (.env)
 En la raíz del repositorio en el servidor de despliegue (`/home/ubuntu/deploy/MS3-AGENDA-STOCK`):
 ```bash

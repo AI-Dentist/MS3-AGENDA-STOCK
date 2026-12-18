@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Infrastructure\Persistence\DynamoDB\DynamoDbConnectionManager;
 use Aws\DynamoDb\DynamoDbClient;
 use Aws\DynamoDb\Exception\DynamoDbException;
 use Aws\DynamoDb\Marshaler;
@@ -24,8 +25,16 @@ class SetupDynamoDbTables extends Command
      */
     protected $description = 'Crea las tablas DynamoDB y sus GSIs requeridos para MS3 (citas, horarios, insumos, movimientos_stock)';
 
+    protected $help = 'Sin DYNAMODB_ENDPOINT se usa AWS DynamoDB; con una URL se usa ese endpoint. Si DYNAMODB_ENDPOINT está vacío o es false, el comando no crea tablas ni siembra datos.';
+
     public function handle(DynamoDbClient $client, Marshaler $marshaler): int
     {
+        if (DynamoDbConnectionManager::isEndpointDisabled()) {
+            $this->error('DynamoDB está deshabilitado: DYNAMODB_ENDPOINT está vacío o es false.');
+
+            return self::FAILURE;
+        }
+
         $this->info('Iniciando configuración de tablas en DynamoDB...');
 
         try {

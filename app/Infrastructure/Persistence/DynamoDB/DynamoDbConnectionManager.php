@@ -48,10 +48,18 @@ class DynamoDbConnectionManager
             return self::$isAvailable;
         }
 
-        // Only an absent endpoint selects AWS DynamoDB; an explicit empty or false value disables it.
-        self::$isAvailable = ! Env::getRepository()->has('DYNAMODB_ENDPOINT');
+        self::$isAvailable = ! self::isEndpointDisabled();
 
         return self::$isAvailable;
+    }
+
+    /**
+     * An absent endpoint selects AWS; a present, empty or false endpoint opts out.
+     * This configuration check does not probe connectivity or consult its cache.
+     */
+    public static function isEndpointDisabled(): bool
+    {
+        return Env::getRepository()->has('DYNAMODB_ENDPOINT') && empty(env('DYNAMODB_ENDPOINT'));
     }
 
     /**
