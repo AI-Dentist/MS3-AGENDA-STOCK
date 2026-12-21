@@ -7,6 +7,8 @@ use App\Http\Controllers\KpiController;
 use App\Http\Controllers\MachineLearningController;
 use App\Http\Controllers\ReporteController;
 use App\Http\Controllers\StockController;
+use App\Http\Controllers\SupervisorStockController;
+use App\Http\Middleware\SupervisorStockIdentity;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -23,6 +25,9 @@ Route::get('/health', function () {
 });
 
 Route::prefix('api/agendamiento')->middleware('auth.keycloak')->group(function () {
+    Route::get('/internal/supervisor/stock-shortages', SupervisorStockController::class)
+        ->middleware(SupervisorStockIdentity::class);
+
     // 1. Horarios de Médicos y Disponibilidad
     Route::get('/horarios', [HorarioController::class, 'index']);
     Route::post('/horarios', [HorarioController::class, 'store'])->middleware('auth.keycloak:ADMIN');
