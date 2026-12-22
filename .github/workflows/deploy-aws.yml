@@ -25,5 +25,8 @@ jobs:
           echo "$AWS_SSH_KEY" > ~/.ssh/id_rsa
           chmod 600 ~/.ssh/id_rsa
           ssh-keyscan -H "$AWS_HOST" >> ~/.ssh/known_hosts
+          remote() { ssh -i ~/.ssh/id_rsa "$AWS_USER@$AWS_HOST" "bash -s $1" < deploy/aws/release.sh; }
+          remote prepare
           rsync -az --delete --exclude .git --exclude .env -e "ssh -i ~/.ssh/id_rsa" ./ "$AWS_USER@$AWS_HOST:$DEPLOY_PATH/"
           ssh -i ~/.ssh/id_rsa "$AWS_USER@$AWS_HOST" "cd $DEPLOY_PATH && docker compose up -d --build --remove-orphans"
+          remote verify
