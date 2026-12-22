@@ -15,6 +15,7 @@ echo "$*" >> "$CALLS"
 case "$*" in
   *' ps -q '*) [ -n "${STOPPED:-}" ] || echo container ;;
   *Config.Image*) echo "$IMAGE" ;;
+  'image tag '*' sha256:'*) echo 'refusing to create an ambiguous tag' >&2; exit 1 ;;
   *Health*) echo "$HEALTH" ;;
   *inspect*) echo sha256:running ;;
   *pg_dump*) echo backup ;;
@@ -69,6 +70,15 @@ class ReleaseGuardTest(unittest.TestCase):
         self.assertIn("./server-only.txt", names)
         self.assertNotIn("./.env", names)
 
+    def test_prepare_names_the_rollback_images_after_the_compose_services(self):
+        # A release activated by hand runs a bare image ID, which docker refuses as a tag name.
+        code, out, err, calls = self.run_guard("prepare", IMAGE="sha256:94c56ec9")
+        self.assertEqual((code, err), (0, ""))
+        self.assertRegex(out, r"^Prepared \d{8}T\d{6}Z\n$")
+        self.assertIn("image tag sha256:running dental-ms3-agenda:previous", calls)
+        self.assertIn("image tag sha256:running dental-ms3-ml-service:previous", calls)
+        self.assertEqual((self.base / "backups/previous").read_text(), "dental-ms3-agenda:prod\ndental-ms3-ml-service:prod\n")
+
     def test_prepare_refuses_the_development_stack(self):
         self.write("app/.env", "SECRET=never-printed\n")
         code, out, err, calls = self.run_guard("prepare")
@@ -116,6 +126,7 @@ class ReleaseGuardTest(unittest.TestCase):
 
     def test_workflow_guards_the_release(self):
         text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("--exclude application-backups ", text)
         steps = [text.index(s) for s in ("remote prepare", "rsync -az --delete", "docker compose up -d --build", "remote verify")]
         self.assertEqual(steps, sorted(steps))
         self.assertIn("workflow_dispatch:", text)

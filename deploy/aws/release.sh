@@ -24,8 +24,8 @@ keep_images() {
   : > "$backups/previous.partial"
   for service in $services; do
     container=$(docker compose ps -q "$service" </dev/null)
-    name=$(docker inspect -f '{{.Config.Image}}' "$container")
-    name=${name%%:*}:$(case "$name" in *:*) echo "${name##*:}" ;; *) echo latest ;; esac)
+    # The name set in deploy/aws/compose.yml; the live container may report only an image ID.
+    name="dental-ms3-${service#ms3-}:prod"
     docker image tag "$(docker inspect -f '{{.Image}}' "$container")" "${name%%:*}:previous"
     echo "$name" >> "$backups/previous.partial"
   done
