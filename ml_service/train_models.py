@@ -29,6 +29,9 @@ from sklearn.metrics import accuracy_score
 MODELS_DIR = os.path.join(os.path.dirname(__file__), "models")
 os.makedirs(MODELS_DIR, exist_ok=True)
 
+SEED = 42
+TEST_SIZE = 0.2
+
 # Spec-exact patient cluster names (S11), ordered high→medium→low engagement
 PATIENT_CLUSTER_NAMES = [
     "Frecuente y Puntual",
@@ -44,9 +47,8 @@ STOCK_CLUSTER_NAMES = [
 ]
 
 
-def train_no_show_model():
-    print("[1/3] Training Supervised No-Show Classification Model...")
-    np.random.seed(42)
+def make_no_show_data() -> pd.DataFrame:
+    np.random.seed(SEED)
     n_samples = 2000
 
     edad = np.random.randint(18, 75, n_samples)
@@ -87,23 +89,33 @@ def train_no_show_model():
         "edad": edad,
         "inasistencia": inasistencia,
     })
+    return df
 
+
+def split_no_show(df: pd.DataFrame):
+    """Return X_train, X_test, y_train, y_test."""
     X = df.drop(columns=["inasistencia"])
     y = df["inasistencia"]
+    return train_test_split(X, y, test_size=TEST_SIZE, random_state=SEED, stratify=y)
 
-    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42, stratify=y)
 
-    pipeline = Pipeline([
+def build_no_show_pipeline() -> Pipeline:
+    return Pipeline([
         ("scaler", StandardScaler()),
         ("classifier", RandomForestClassifier(
             n_estimators=150,
             max_depth=7,
             min_samples_split=4,
-            random_state=42,
+            random_state=SEED,
             class_weight="balanced",
         ))
     ])
 
+
+def train_no_show_model():
+    print("[1/3] Training Supervised No-Show Classification Model...")
+    X_train, X_test, y_train, y_test = split_no_show(make_no_show_data())
+    pipeline = build_no_show_pipeline()
     pipeline.fit(X_train, y_train)
     acc = accuracy_score(y_test, pipeline.predict(X_test))
     print(f"  -> No-Show Model Accuracy (RF): {acc * 100:.2f}%")
@@ -127,10 +139,25 @@ def _sorted_cluster_centers(pipeline, sort_col_idx: int, reverse: bool = True) -
     return np.argsort(scores)
 
 
-def train_patient_clustering_model():
-    print("[2/3] Training Unsupervised Patient Segmentation (K-Means)...")
-    print(f"  -> Cluster names (spec-exact): {PATIENT_CLUSTER_NAMES}")
-    np.random.seed(42)
+def build_clustering_pipeline(n_clusters: int = 3) -> Pipeline:
+    return Pipeline([
+        ("scaler", StandardScaler()),
+        ("kmeans", KMeans(n_clusters=n_clusters, random_state=SEED, n_init=10))
+    ])
+
+
+def fit_clustering(df: pd.DataFrame) -> Pipeline:
+    """Fit the served k=3 pipeline, centers ordered by the first feature (high first)."""
+    pipeline = build_clustering_pipeline()
+    pipeline.fit(df)
+    sorted_indices = _sorted_cluster_centers(pipeline, sort_col_idx=0)
+    pipeline.named_steps["kmeans"].cluster_centers_ = \
+        pipeline.named_steps["kmeans"].cluster_centers_[sorted_indices]
+    return pipeline
+
+
+def make_patient_data() -> pd.DataFrame:
+    np.random.seed(SEED)
     n_patients = 800
 
     # Synthetic patient behavioral profiles
@@ -164,17 +191,13 @@ def train_patient_clustering_model():
         "dias_promedio_entre_citas": dias_promedio_entre_citas,
         "gasto_total_estimado": gasto_total_estimado,
     })
+    return df_patients
 
-    pipeline = Pipeline([
-        ("scaler", StandardScaler()),
-        ("kmeans", KMeans(n_clusters=3, random_state=42, n_init=10))
-    ])
-    pipeline.fit(df_patients)
 
-    # Sort cluster centers: Frecuente (high total_citas * gasto) first
-    sorted_indices = _sorted_cluster_centers(pipeline, sort_col_idx=0)
-    pipeline.named_steps["kmeans"].cluster_centers_ = \
-        pipeline.named_steps["kmeans"].cluster_centers_[sorted_indices]
+def train_patient_clustering_model():
+    print("[2/3] Training Unsupervised Patient Segmentation (K-Means)...")
+    print(f"  -> Cluster names (spec-exact): {PATIENT_CLUSTER_NAMES}")
+    pipeline = fit_clustering(make_patient_data())
 
     output_path = os.path.join(MODELS_DIR, "patient_clustering_pipeline.joblib")
     joblib.dump(pipeline, output_path)
@@ -182,10 +205,8 @@ def train_patient_clustering_model():
     print("  -> NOTA: Entrenado con datos sintéticos (synthetic data).")
 
 
-def train_stock_clustering_model():
-    print("[3/3] Training Unsupervised Inventory ABC / Rotation Clustering...")
-    print(f"  -> Cluster names (spec-exact): {STOCK_CLUSTER_NAMES}")
-    np.random.seed(42)
+def make_stock_data() -> pd.DataFrame:
+    np.random.seed(SEED)
     n_items = 350
 
     consumo_mensual = np.random.exponential(scale=40, size=n_items) + 1
@@ -197,17 +218,13 @@ def train_stock_clustering_model():
         "costo_unitario": costo_unitario,
         "dias_reabastecimiento": dias_reabastecimiento,
     })
+    return df_stock
 
-    pipeline = Pipeline([
-        ("scaler", StandardScaler()),
-        ("kmeans", KMeans(n_clusters=3, random_state=42, n_init=10))
-    ])
-    pipeline.fit(df_stock)
 
-    # Sort: Alta Rotación (high consumo * costo) first
-    sorted_indices = _sorted_cluster_centers(pipeline, sort_col_idx=0)
-    pipeline.named_steps["kmeans"].cluster_centers_ = \
-        pipeline.named_steps["kmeans"].cluster_centers_[sorted_indices]
+def train_stock_clustering_model():
+    print("[3/3] Training Unsupervised Inventory ABC / Rotation Clustering...")
+    print(f"  -> Cluster names (spec-exact): {STOCK_CLUSTER_NAMES}")
+    pipeline = fit_clustering(make_stock_data())
 
     output_path = os.path.join(MODELS_DIR, "stock_clustering_pipeline.joblib")
     joblib.dump(pipeline, output_path)
