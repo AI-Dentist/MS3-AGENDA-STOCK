@@ -7,7 +7,13 @@ The existing Keycloak middleware verifies the bearer signature, issuer and MS3 a
 - `SUPERVISOR_STOCK_AZP`: exact signed `azp` of the dedicated client.
 - `SUPERVISOR_STOCK_SUBJECT`: exact signed `sub` of that client's service account, not its display name or a human subject.
 
-The only exposed signed role may be `supervisor-stock-read`; role aliases, human tokens, `ADMIN` and role headers do not grant access. Missing identity settings leave access disabled. Missing/invalid authentication is `401`; a verified token outside the route's service identity policy is `403`. These restrictions apply only to this route. Deployment depends on Keycloak issuing the pinned identity only to that service and scoping its token to the indicated role and MS3 audience. This change does not provision Keycloak.
+The only exposed signed role may be `supervisor-stock-read`; role aliases, human tokens, `ADMIN` and role headers do not grant access. Missing identity settings leave access disabled. Missing/invalid authentication is `401`; a verified token outside the route's service identity policy is `403`. These restrictions apply only to this route.
+
+### AWS configuration prerequisites
+
+- Explicitly set `KEYCLOAK_ISSUER_URI` to the full issuer URL in the service account token's `iss` claim, and set `KEYCLOAK_REALM` and `KEYCLOAK_BASE_URL` to the matching realm and base URL. The explicit issuer takes precedence; changing the realm alone does not override the Compose issuer default. The shared authentication defaults are unchanged.
+- Configure `KEYCLOAK_PUBLIC_KEY` for that issuer and ensure the dedicated service account's signed token includes the MS3 audience (`KEYCLOAK_AUDIENCE`, default `ms3-agenda-stock`). Configure the token so `supervisor-stock-read` is the only distinct role across `realm_access.roles`, top-level `roles` and all `resource_access` client roles; additional roles cause rejection.
+- Provide `SUPERVISOR_STOCK_AZP` and `SUPERVISOR_STOCK_SUBJECT` to Compose for interpolation into `ms3-agenda`. If either value is unset or empty, Compose passes it as empty and the route stays disabled. Keycloak must issue the pinned identity only to that service account; this change does not provision Keycloak.
 
 The endpoint reads the existing DynamoDB `insumos` table through all scan pages, including empty pages with a continuation. It never seeds, uses memory fallback, or returns partial results. Disabled, unavailable, or invalid DynamoDB evidence gives `503` with `{"error":"Stock evidence unavailable."}`. Callers must treat this as unknown, not zero. Strongly consistent scan reads do not provide snapshot isolation across concurrent inventory changes.
 
