@@ -27,7 +27,9 @@ jobs:
           ssh-keyscan -H "$AWS_HOST" >> ~/.ssh/known_hosts
           remote() { ssh -i ~/.ssh/id_rsa "$AWS_USER@$AWS_HOST" "bash -s $1" < deploy/aws/release.sh; }
           remote prepare
+          remote preflight
           rsync -az --delete --exclude .git --exclude .env --exclude application-backups -e "ssh -i ~/.ssh/id_rsa" ./ "$AWS_USER@$AWS_HOST:$DEPLOY_PATH/"
+          ssh -i ~/.ssh/id_rsa "$AWS_USER@$AWS_HOST" "cd $DEPLOY_PATH && docker compose -f deploy/aws/compose.yml config --quiet"
           ssh -i ~/.ssh/id_rsa "$AWS_USER@$AWS_HOST" "cd $DEPLOY_PATH && docker compose up -d --build --remove-orphans" || status=$?
           remote verify
           exit "${status:-0}"

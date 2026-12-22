@@ -99,15 +99,39 @@ class ReleaseGuardTest(unittest.TestCase):
         code, _, err, _ = self.run_guard("verify", HEALTH="unhealthy", CODE="502")
         self.assertEqual((code, err), (1, "Unhealthy release: no rollback image\n"))
 
-    def test_failed_deploy_still_verifies_and_fails_the_job(self):
-        self.write("bin/ssh", '#!/usr/bin/env bash\necho "ssh $*" >> "$CALLS"\ncase "$*" in *--build*) exit 7 ;; esac\n')
+    def run_workflow(self, preflight=0):
+        self.write("bin/ssh", '#!/usr/bin/env bash\necho "ssh $*" >> "$CALLS"\n'
+                   'case "$*" in *"config --quiet"*) exit "$PREFLIGHT" ;; *--build*) exit 7 ;; esac\n')
         for name in ("rsync", "ssh-keyscan"):
             self.write(f"bin/{name}", "#!/usr/bin/env bash\n")
         step = textwrap.dedent(WORKFLOW.read_text(encoding="utf-8").split("run: |\n")[-1])
         env = {**os.environ, "HOME": self.base.as_posix(), "STUBS": (self.base / "bin").as_posix(),
                "CALLS": (self.base / "calls").as_posix(), "SSH_KEY": "x", "AWS_SSH_KEY": "x", "AWS_HOST": "h", "AWS_USER": "u", "DEPLOY_PATH": "/d"}
-        result = subprocess.run([shutil.which("bash"), "-e", "-s"], input=('PATH="$(cd "$STUBS" && pwd):$PATH"\n' + step).encode(),
+        env["PREFLIGHT"] = str(preflight)
+        return subprocess.run([shutil.which("bash"), "-e", "-s"], input=('PATH="$(cd "$STUBS" && pwd):$PATH"\n' + step).encode(),
                                 capture_output=True, env=env, cwd=ROOT, timeout=60)
+
+    def test_preflight_rejects_a_wrong_realm_key_without_touching_the_running_service(self):
+        self.write("bin/docker", """#!/usr/bin/env bash
+echo "${1:-} ${2:-}" >> "$CALLS"
+[ "$1 $2" = 'compose run' ] || exit 9
+exec php
+""")
+        code, out, err, calls = self.run_guard("preflight", KEYCLOAK_PUBLIC_KEY="wrong")
+        self.assertEqual((code, out, err), (1, "", "Refused: unexpected production realm public key\n"))
+        self.assertEqual(calls, "compose run\n")
+        self.assertEqual(self.backups(), [])
+
+    def test_invalid_config_stops_before_recreation_or_rollback(self):
+        result = self.run_workflow(preflight=8)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (8, b"", b""))
+        calls = (self.base / "calls").read_text()
+        self.assertIn("docker compose -f deploy/aws/compose.yml config --quiet", calls)
+        self.assertNotIn("--build", calls)
+        self.assertNotIn("bash -s verify", calls)
+
+    def test_failed_deploy_still_verifies_and_fails_the_job(self):
+        result = self.run_workflow()
         self.assertEqual(result.returncode, 7, result.stderr)
         self.assertTrue((self.base / "calls").read_text().rstrip().endswith("bash -s verify"))
 
@@ -127,7 +151,7 @@ class ReleaseGuardTest(unittest.TestCase):
     def test_workflow_guards_the_release(self):
         text = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("--exclude application-backups ", text)
-        steps = [text.index(s) for s in ("remote prepare", "rsync -az --delete", "docker compose up -d --build", "remote verify")]
+        steps = [text.index(s) for s in ("remote prepare", "remote preflight", "rsync -az --delete", "docker compose up -d --build", "remote verify")]
         self.assertEqual(steps, sorted(steps))
         self.assertIn("workflow_dispatch:", text)
         self.assertNotIn("push:", text)

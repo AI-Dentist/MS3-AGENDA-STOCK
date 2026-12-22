@@ -9,6 +9,19 @@ backups=${BACKUP_DIR:-/home/ubuntu/backups/MS3-AGENDA-STOCK}
 services="ms3-agenda ml-service"
 die() { echo "$1" >&2; exit 1; }
 
+# Validate the operator pin with the existing PHP image before replacing any service.
+# On issuer rotation, review this digest together with the host's public key.
+preflight() {
+  docker compose run --rm --no-deps -T --pull never --entrypoint php ms3-agenda <<'PHP'
+<?php
+$expected = 'd09c56830e427586a35ecc6cf91d8d04146270a8b49ec570383498490a84f0da';
+if (hash('sha256', trim((string) getenv('KEYCLOAK_PUBLIC_KEY'))) !== $expected) {
+    file_put_contents('php://stderr', "Refused: unexpected production realm public key\n");
+    exit(1);
+}
+PHP
+}
+
 prepare() {
   # Without this line plain docker compose selects the root development stack.
   grep -qE '^COMPOSE_FILE="?deploy/aws/compose\.yml"?[[:space:]]*$' .env || die 'Refused: .env does not select the production compose file'
@@ -52,4 +65,9 @@ verify() {
 }
 
 cd "$app"
-case "${1:-}" in prepare) prepare ;; verify) verify ;; *) die 'Usage: release.sh prepare|verify' ;; esac
+case "${1:-}" in
+  prepare) prepare ;;
+  preflight) preflight ;;
+  verify) verify ;;
+  *) die 'Usage: release.sh prepare|preflight|verify' ;;
+esac
