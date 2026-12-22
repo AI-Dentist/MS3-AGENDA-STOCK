@@ -3,6 +3,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -74,9 +75,31 @@ class ReleaseGuardTest(unittest.TestCase):
         self.assertEqual((code, out, err, calls), (1, "", "Refused: .env does not select the production compose file\n", ""))
         self.assertEqual(self.backups(), [])
 
-    def test_prepare_refuses_a_stopped_service(self):
-        code, _, err, _ = self.run_guard("prepare", STOPPED="1")
-        self.assertEqual((code, err), (1, "Refused: ms3-agenda is not running\n"))
+    def test_prepare_keeps_the_rollback_image_when_the_current_release_is_unhealthy(self):
+        self.run_guard("prepare")
+        for broken in ({"HEALTH": "unhealthy", "CODE": "502"}, {"STOPPED": "1", "CODE": "502"}):
+            code, out, _, calls = self.run_guard("prepare", IMAGE="broken:bad", **broken)
+            self.assertEqual(code, 0)
+            self.assertIn("Current release is unhealthy: rollback image left unchanged\n", out)
+            self.assertNotIn("broken:previous", calls)
+        self.assertNotIn("broken", (self.base / "backups/previous").read_text())
+
+    def test_verify_reports_a_missing_rollback_image(self):
+        self.run_guard("prepare", HEALTH="unhealthy", CODE="502")
+        code, _, err, _ = self.run_guard("verify", HEALTH="unhealthy", CODE="502")
+        self.assertEqual((code, err), (1, "Unhealthy release: no rollback image\n"))
+
+    def test_failed_deploy_still_verifies_and_fails_the_job(self):
+        self.write("bin/ssh", '#!/usr/bin/env bash\necho "ssh $*" >> "$CALLS"\ncase "$*" in *--build*) exit 7 ;; esac\n')
+        for name in ("rsync", "ssh-keyscan"):
+            self.write(f"bin/{name}", "#!/usr/bin/env bash\n")
+        step = textwrap.dedent(WORKFLOW.read_text(encoding="utf-8").split("run: |\n")[-1])
+        env = {**os.environ, "HOME": self.base.as_posix(), "STUBS": (self.base / "bin").as_posix(),
+               "CALLS": (self.base / "calls").as_posix(), "SSH_KEY": "x", "AWS_SSH_KEY": "x", "AWS_HOST": "h", "AWS_USER": "u", "DEPLOY_PATH": "/d"}
+        result = subprocess.run([shutil.which("bash"), "-e", "-s"], input=('PATH="$(cd "$STUBS" && pwd):$PATH"\n' + step).encode(),
+                                capture_output=True, env=env, cwd=ROOT, timeout=60)
+        self.assertEqual(result.returncode, 7, result.stderr)
+        self.assertTrue((self.base / "calls").read_text().rstrip().endswith("bash -s verify"))
 
     def test_verify_accepts_a_healthy_release(self):
         self.run_guard("prepare")
