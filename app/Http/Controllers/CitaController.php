@@ -163,8 +163,46 @@ class CitaController extends Controller
         ], 200);
     }
 
+    /** True si el token no tiene ningún rol de personal (solo PACIENTE). */
+    private function isPatientOnly(Request $request): bool
+    {
+        $roles = array_map(
+            fn ($r) => strtoupper(str_replace('ROLE_', '', trim((string) $r))),
+            (array) $request->attributes->get('user_roles', [])
+        );
+        $staff = array_intersect($roles, ['ADMIN', 'RECEPCIONISTA', 'ODONTOLOGO', 'DENTISTA']);
+
+        return in_array('PACIENTE', $roles, true) && empty($staff);
+    }
+
+    private function verifiedPatientId(Request $request): ?string
+    {
+        $claim = ($request->attributes->get('jwt_payload') ?? [])['paciente_id'] ?? null;
+
+        return is_string($claim) && trim($claim) !== '' ? trim($claim) : null;
+    }
+
+    private function forbiddenClaim(): JsonResponse
+    {
+        return response()->json([
+            'success' => false,
+            'code' => 'FORBIDDEN_CLAIM',
+            'error' => 'Acceso denegado: El token de autenticación no contiene un claim paciente_id válido.',
+            'timestamp' => now()->toIso8601String(),
+        ], 403);
+    }
+
     public function store(Request $request): JsonResponse
     {
+        $patientOnly = $this->isPatientOnly($request);
+        $verifiedPatient = null;
+        if ($patientOnly) {
+            $verifiedPatient = $this->verifiedPatientId($request);
+            if ($verifiedPatient === null) {
+                return $this->forbiddenClaim();
+            }
+        }
+
         $idempotencyKey = $request->header('Idempotency-Key') ?? $request->header('X-Idempotency-Key');
 
         if (! $idempotencyKey) {
@@ -180,6 +218,10 @@ class CitaController extends Controller
         $odontologoId = $request->input('odontologo_id') ?? $request->input('odontologoId');
         $consultorioId = $request->input('consultorio_id') ?? $request->input('consultorioId') ?? ($request->filled('sillonNumero') ? 'con-' . $request->input('sillonNumero') : null);
         $pacienteId = $request->input('paciente_id') ?? $request->input('pacienteId');
+        if ($patientOnly) {
+            // El paciente nunca puede agendar a nombre de otro: se ignora lo enviado en el cuerpo.
+            $pacienteId = $verifiedPatient;
+        }
         $fechaHora = $request->input('fecha_hora') ?? $request->input('fechaHoraInicio') ?? $request->input('fechaHora');
 
         $data = [
@@ -235,8 +277,24 @@ class CitaController extends Controller
         }
     }
 
-    public function cancelar(string $id): JsonResponse
+    public function cancelar(string $id, Request $request): JsonResponse
     {
+        if ($this->isPatientOnly($request)) {
+            $verifiedPatient = $this->verifiedPatientId($request);
+            if ($verifiedPatient === null) {
+                return $this->forbiddenClaim();
+            }
+            $existing = $this->citaRepository->findById($id);
+            if ($existing === null || $existing->pacienteId !== $verifiedPatient) {
+                return response()->json([
+                    'success' => false,
+                    'error' => "Cita no encontrada con ID: {$id}.",
+                    'code' => 'NOT_FOUND',
+                    'timestamp' => now()->toIso8601String(),
+                ], 404);
+            }
+        }
+
         try {
             $resultado = $this->cancelarCitaUseCase->execute($id);
 
